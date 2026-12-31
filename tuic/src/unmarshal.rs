@@ -1,4 +1,5 @@
 use crate::{Address, Authenticate, Connect, Dissociate, Header, Heartbeat, Packet, VERSION};
+#[cfg(feature = "async_marshal")]
 use futures_util::{AsyncRead, AsyncReadExt};
 use std::{
     io::{Error as IoError, Read},

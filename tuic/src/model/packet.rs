@@ -208,11 +208,23 @@ where
         let Header::Packet(pkt) = header_addr_ref else { unreachable!() };
         let (_, _, _, _, _, addr) = pkt.into();
 
+        // ceil division: one fragment for the first chunk, then one per
+        // full or partial `frag_size_addr_none` chunk that follows.
+        // (The previous `1 + remaining / frag_size + 1` over-counted by one
+        // whenever `(payload - first_frag_size)` was an exact multiple of
+        // `frag_size_addr_none`, producing a phantom fragment that the
+        // iterator never yielded.)
         let frag_total = if first_frag_size < payload.as_ref().len() {
-            (1 + (payload.as_ref().len() - first_frag_size) / frag_size_addr_none + 1) as u8
+            let remaining = payload.as_ref().len() - first_frag_size;
+            1 + (remaining + frag_size_addr_none - 1) / frag_size_addr_none
         } else {
-            1u8
+            1
         };
+
+        // `frag_total` is a u8 on the wire; payloads that would need more
+        // than 255 fragments are clamped (the packet is truncated on send
+        // rather than wrapping around to a small value).
+        let frag_total = u8::try_from(frag_total).unwrap_or(u8::MAX);
 
         Self {
             assoc_id,
@@ -236,11 +248,18 @@ where
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.next_frag_id < self.frag_total {
+            let payload = self.payload.as_ref();
+
+            // Guard against a zero-length payload (or any exhausted payload):
+            // without this, indexing `payload[next_frag_start]` below panics.
+            if self.next_frag_start >= payload.len() {
+                return None;
+            }
+
             let header_ref = Header::Packet(PacketHeader::new(0, 0, 0, 0, 0, self.addr.take()));
 
             let payload_size = self.max_pkt_size - header_ref.len();
-            let next_frag_end =
-                (self.next_frag_start + payload_size).min(self.payload.as_ref().len());
+            let next_frag_end = (self.next_frag_start + payload_size).min(payload.len());
 
             let Header::Packet(pkt) = header_ref else { unreachable!() };
             let (_, _, _, _, _, addr) = pkt.into();
@@ -254,9 +273,17 @@ where
                 addr,
             ));
 
-            let payload_ptr = &(self.payload.as_ref()[self.next_frag_start]) as *const u8;
-            let payload =
-                unsafe { slice::from_raw_parts(payload_ptr, next_frag_end - self.next_frag_start) };
+            // SAFETY: `next_frag_start < payload.len()` (checked above) and
+            // `next_frag_end <= payload.len()`, so the range
+            // `[next_frag_start, next_frag_end)` is in bounds. The returned
+            // slice borrows from `payload`, which lives as long as `'a`
+            // because `P: 'a`.
+            let payload = unsafe {
+                slice::from_raw_parts(
+                    payload.as_ptr().add(self.next_frag_start),
+                    next_frag_end - self.next_frag_start,
+                )
+            };
 
             self.next_frag_id += 1;
             self.next_frag_start = next_frag_end;

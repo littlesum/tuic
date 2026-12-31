@@ -1,5 +1,6 @@
 use crate::{Address, Authenticate, Connect, Dissociate, Header, Heartbeat, Packet, VERSION};
 use bytes::{BufMut, BytesMut};
+#[cfg(feature = "async_marshal")]
 use futures_util::{AsyncWrite, AsyncWriteExt};
 use std::{
     io::{Error as IoError, Write},

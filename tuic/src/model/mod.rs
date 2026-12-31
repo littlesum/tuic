@@ -9,6 +9,7 @@ use register_count::{Counter, Register};
 use std::{
     collections::HashMap,
     fmt::{Debug, Formatter, Result as FmtResult},
+    io::Error as IoError,
     mem,
     sync::{
         atomic::{AtomicU16, Ordering},
@@ -63,7 +64,7 @@ where
         uuid: Uuid,
         password: impl AsRef<[u8]>,
         exporter: &impl KeyingMaterialExporter,
-    ) -> Authenticate<side::Tx> {
+    ) -> Result<Authenticate<side::Tx>, IoError> {
         Authenticate::<side::Tx>::new(uuid, password, exporter)
     }
 
@@ -422,6 +423,16 @@ where
             return Err(AssembleError::InvalidFragmentId(frag_total, frag_id));
         }
 
+        // The buffer is sized by the *first* fragment's `frag_total`; a
+        // later fragment of the same packet may declare a larger total, so
+        // validate the index against the actual buffer length. Otherwise a
+        // peer can send `frag_total=2, frag_id=0` followed by
+        // `frag_total=5, frag_id=3` and index out of bounds (pre-auth DoS
+        // over datagrams).
+        if frag_id as usize >= self.buf.len() {
+            return Err(AssembleError::InvalidFragmentId(self.frag_total, frag_id));
+        }
+
         if frag_id == 0 && addr.is_none() {
             return Err(AssembleError::InvalidAddress(
                 "no address in first fragment",
@@ -437,6 +448,10 @@ where
         if self.buf[frag_id as usize].is_some() {
             return Err(AssembleError::DuplicatedFragment(frag_id));
         }
+
+        // Refresh the last-activity time so legitimately late fragments
+        // are not garbage-collected while the packet is still assembling.
+        self.c_time = Instant::now();
 
         self.buf[frag_id as usize] = Some(data);
         self.frag_received += 1;

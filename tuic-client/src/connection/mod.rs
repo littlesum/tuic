@@ -128,13 +128,14 @@ impl Connection {
 
     pub async fn get() -> Result<Connection, Error> {
         let try_init_conn = async {
-            ENDPOINT
-                .get()
-                .unwrap()
-                .lock()
-                .connect()
-                .await
-                .map(AsyncMutex::new)
+            // Clone the endpoint out of the lock and connect on the clone:
+            // `Endpoint::connect` is async, and holding the (sync)
+            // `parking_lot::Mutex` guard across `.await` would block every
+            // other caller for the whole connect/rebind. `QuinnEndpoint`
+            // is internally `Arc`-shared, so the rebind still applies to
+            // the live endpoint.
+            let mut endpoint = ENDPOINT.get().unwrap().lock().clone();
+            endpoint.connect().await.map(AsyncMutex::new)
         };
 
         let try_get_conn = async {
@@ -145,7 +146,8 @@ impl Connection {
                 .await;
 
             if conn.is_closed() {
-                let new_conn = ENDPOINT.get().unwrap().lock().connect().await?;
+                let mut endpoint = ENDPOINT.get().unwrap().lock().clone();
+                let new_conn = endpoint.connect().await?;
                 *conn = new_conn;
             }
 
@@ -241,6 +243,7 @@ impl Connection {
     }
 }
 
+#[derive(Clone)]
 struct Endpoint {
     ep: QuinnEndpoint,
     server: ServerAddr,

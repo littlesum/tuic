@@ -9,7 +9,7 @@ use quinn::{
 };
 use std::{
     fmt::{Debug, Formatter, Result as FmtResult},
-    io::{Cursor, Error as IoError},
+    io::{Cursor, Error as IoError, ErrorKind},
     pin::Pin,
     task::{Context, Poll},
     time::Duration,
@@ -129,7 +129,7 @@ impl Connection<side::Client> {
     pub async fn authenticate(&self, uuid: Uuid, password: impl AsRef<[u8]>) -> Result<(), Error> {
         let model = self
             .model
-            .send_authenticate(uuid, password, &self.keying_material_exporter());
+            .send_authenticate(uuid, password, &self.keying_material_exporter())?;
 
         let mut send = self.conn.open_uni().await?;
         model.header().async_marshal(&mut send).await?;
@@ -338,8 +338,16 @@ impl Connection<side::Server> {
             Header::Packet(pkt) => {
                 let model = self.model.recv_packet_unrestricted(pkt);
                 let pos = dg.position() as usize;
-                let buf = dg.into_inner().slice(pos..pos + model.size() as usize);
-                Ok(Task::Packet(Packet::new(model, PacketSource::Native(buf))))
+                let mut buf = dg.into_inner();
+                // Bounds-check before slicing: `size` is peer-controlled and
+                // this runs *before* authentication, so a hostile datagram
+                // could otherwise panic inside `Bytes::slice`.
+                if (pos + model.size() as usize) <= buf.len() {
+                    buf = buf.slice(pos..pos + model.size() as usize);
+                    Ok(Task::Packet(Packet::new(model, PacketSource::Native(buf))))
+                } else {
+                    Err(Error::PayloadLength(model.size() as usize, buf.len() - pos))
+                }
             }
             Header::Dissociate(_) => Err(Error::BadCommandDatagram("dissociate", dg.into_inner())),
             Header::Heartbeat(hb) => {
@@ -383,7 +391,7 @@ impl Authenticate {
     }
 
     /// Validates if the given password is matching the hashed token.
-    pub fn validate(&self, password: impl AsRef<[u8]>) -> bool {
+    pub fn validate(&self, password: impl AsRef<[u8]>) -> Result<bool, IoError> {
         self.model.is_valid(password, &self.exporter)
     }
 }
@@ -553,12 +561,14 @@ pub enum Task {
 struct KeyingMaterialExporter(QuinnConnection);
 
 impl KeyingMaterialExporterImpl for KeyingMaterialExporter {
-    fn export_keying_material(&self, label: &[u8], context: &[u8]) -> [u8; 32] {
+    fn export_keying_material(&self, label: &[u8], context: &[u8]) -> Result<[u8; 32], IoError> {
         let mut buf = [0; 32];
         self.0
             .export_keying_material(&mut buf, label, context)
-            .unwrap();
-        buf
+            // `ExportKeyingMaterialError` only implements `Debug` (no
+            // `Display`/`Error`), so format it with `{:?}`.
+            .map_err(|err| IoError::new(ErrorKind::Other, format!("{err:?}")))?;
+        Ok(buf)
     }
 }
 

@@ -1,6 +1,9 @@
 use super::side::{self, Side};
 use crate::{Authenticate as AuthenticateHeader, Header};
-use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::{
+    fmt::{Debug, Formatter, Result as FmtResult},
+    io::Error as IoError,
+};
 use uuid::Uuid;
 
 /// The model of the `Authenticate` command
@@ -18,16 +21,16 @@ impl Authenticate<side::Tx> {
         uuid: Uuid,
         password: impl AsRef<[u8]>,
         exporter: &impl KeyingMaterialExporter,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, IoError> {
+        Ok(Self {
             inner: Side::Tx(Tx {
                 header: Header::Authenticate(AuthenticateHeader::new(
                     uuid,
-                    exporter.export_keying_material(uuid.as_ref(), password.as_ref()),
+                    exporter.export_keying_material(uuid.as_ref(), password.as_ref())?,
                 )),
             }),
             _marker: side::Tx,
-        }
+        })
     }
 
     /// Returns the header of the `Authenticate` command
@@ -76,9 +79,10 @@ impl Authenticate<side::Rx> {
         &self,
         password: impl AsRef<[u8]>,
         exporter: &impl KeyingMaterialExporter,
-    ) -> bool {
+    ) -> Result<bool, IoError> {
         let Side::Rx(rx) = &self.inner else { unreachable!() };
-        rx.token == exporter.export_keying_material(rx.uuid.as_ref(), password.as_ref())
+        Ok(rx.token
+            == exporter.export_keying_material(rx.uuid.as_ref(), password.as_ref())?)
     }
 }
 
@@ -94,6 +98,9 @@ impl Debug for Authenticate<side::Rx> {
 
 /// The trait for exporting keying material
 pub trait KeyingMaterialExporter {
-    /// Exports keying material
-    fn export_keying_material(&self, label: &[u8], context: &[u8]) -> [u8; 32];
+    /// Exports keying material.
+    ///
+    /// May fail, e.g. when the underlying transport does not have 1-RTT
+    /// secrets available yet (0-RTT rejected / early-data paths).
+    fn export_keying_material(&self, label: &[u8], context: &[u8]) -> Result<[u8; 32], IoError>;
 }

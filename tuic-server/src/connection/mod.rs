@@ -160,11 +160,8 @@ impl Connection {
     fn authenticate(&self, auth: &Authenticate) -> Result<(), Error> {
         if self.auth.get().is_some() {
             Err(Error::DuplicatedAuth)
-        } else if self
-            .users
-            .get(&auth.uuid())
-            .map_or(false, |password| auth.validate(password))
-        {
+        } else if let Some(password) = self.users.get(&auth.uuid()) {
+            auth.validate(password)?;
             self.auth.set(auth.uuid());
             Ok(())
         } else {

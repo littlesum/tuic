@@ -119,6 +119,15 @@ impl Connection {
                 src_addr = addr,
             );
 
+            // Resolve *before* creating the UDP session: if resolution
+            // fails on the first packet of a new association, the
+            // `UdpSession` (with its sockets and listen task) would
+            // otherwise be inserted into `udp_sessions` and leaked, since
+            // only `Dissociate` ever removes an entry.
+            let Some(socket_addr) = resolve_dns(&addr).await?.next() else {
+                return Err(Error::from(IoError::new(ErrorKind::NotFound, "no address resolved")));
+            };
+
             let session = match self.udp_sessions.lock().entry(assoc_id) {
                 Entry::Occupied(entry) => entry.get().clone(),
                 Entry::Vacant(entry) => {
@@ -131,10 +140,6 @@ impl Connection {
                     entry.insert(session.clone());
                     session
                 }
-            };
-
-            let Some(socket_addr) = resolve_dns(&addr).await?.next() else {
-                return Err(Error::from(IoError::new(ErrorKind::NotFound, "no address resolved")));
             };
 
             session.send(pkt, socket_addr).await

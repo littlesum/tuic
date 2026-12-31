@@ -38,6 +38,7 @@ pub fn load_certs(paths: Vec<PathBuf>, disable_native: bool) -> Result<RootCertS
     Ok(certs)
 }
 
+#[derive(Clone)]
 pub struct ServerAddr {
     domain: String,
     port: u16,
