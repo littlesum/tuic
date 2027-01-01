@@ -6,3 +6,14 @@ lto = true
 strip = true
 codegen-units = 1
 panic = "abort"
+
+# OpenBSD support (x86_64-unknown-openbsd):
+# - ring 0.16.20 (pulled by sct 0.7 + quinn-proto) has no OpenBSD asm/ABI
+#   support before 0.17; this fork applies the OpenPorts security/rust-ring
+#   patches (CET _CET_ENDBR + .rodata/.text section split, fixes ring#1602).
+# - quinn-udp 0.4.0's unix path needs libc::mmsghdr/sendmmsg/IP_RECVTOS etc.,
+#   which don't exist on OpenBSD; this fork routes OpenBSD to the generic
+#   fallback (no ECN metadata, may_fragment=true).
+[patch.crates-io]
+ring = { git = "https://github.com/littlesum/ring.git", branch = "openbsd" }
+quinn-udp = { git = "https://github.com/littlesum/quinn.git", branch = "openbsd" }

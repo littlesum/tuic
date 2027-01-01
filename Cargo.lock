@@ -397,8 +397,7 @@ dependencies = [
 [[package]]
 name = "quinn-udp"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6df19e284d93757a9fb91d63672f7741b129246a669db09d1c0063071debc0c0"
+source = "git+https://github.com/littlesum/quinn.git?branch=openbsd#a5eba2b3673aa793bc92fba1b43b59dd6886af77"
 dependencies = [
  "bytes",
  "libc",
@@ -464,8 +463,7 @@ checksum = "d6d8b2af7d3e6675306d6757f10b4cf0b218a9fa6a0b44d668f2132684ae4893"
 [[package]]
 name = "ring"
 version = "0.16.20"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3053cf52e236a3ed746dfc745aa9cacf1b791d846bdaf412f60a8d7d6e17c8fc"
+source = "git+https://github.com/littlesum/ring.git?branch=openbsd#0e584383e8bd0a2f27f6a2bbf71d6705c3e36125"
 dependencies = [
  "cc",
  "libc",
@@ -828,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "tuic-client"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "bytes",
  "crossbeam-utils",
@@ -870,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "tuic-server"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "bytes",
  "crossbeam-utils",
